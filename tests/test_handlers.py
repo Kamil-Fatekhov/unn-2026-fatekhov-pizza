@@ -99,9 +99,7 @@ def test_group_users_are_isolated_by_callback_sender(handler, messenger, service
     assert messenger.events[1][1] == -100
 
 
-@pytest.mark.parametrize(
-    "kind", ["unknown", "wrong_step", "stale", "other_chat", "other_user"]
-)
+@pytest.mark.parametrize("kind", ["unknown", "wrong_step", "other_user"])
 def test_invalid_callbacks_do_not_modify_order_or_send_menu(
     handler, messenger, service, kind
 ):
@@ -116,9 +114,7 @@ def test_invalid_callbacks_do_not_modify_order_or_send_menu(
         else "large"
         if kind == "wrong_step"
         else "pepperoni",
-        Message(
-            20 if kind == "other_chat" else -100, message_id - (kind == "stale"), 999
-        ),
+        Message(-100, message_id, 999),
     )
     messenger.events.clear()
 
@@ -126,6 +122,26 @@ def test_invalid_callbacks_do_not_modify_order_or_send_menu(
 
     assert service.get(77) == original
     assert messenger.events == [("answer", "ignored")]
+
+
+@pytest.mark.parametrize("chat_id,message_id", [(-100, 9001), (-200, 9002)])
+def test_valid_choice_uses_ids_from_current_callback(
+    handler, messenger, service, chat_id, message_id
+):
+    handler.handle_message(Message(-100, 1, 77, "/start"))
+    messenger.events.clear()
+
+    handler.handle_callback(
+        CallbackQuery("choice", 77, "pepperoni", Message(chat_id, message_id, 999))
+    )
+
+    assert [event[0] for event in messenger.events] == ["delete", "send", "answer"]
+    assert messenger.events[0] == ("delete", chat_id, message_id)
+    assert messenger.events[1][1] == chat_id
+    assert messenger.events[2] == ("answer", "choice")
+    assert service.get(77).state == "size"
+    assert service.get(77).pizza == "pepperoni"
+    assert service.get(77).chat_id == chat_id
 
 
 @pytest.mark.parametrize("data", [None, "unknown", "margherita"])

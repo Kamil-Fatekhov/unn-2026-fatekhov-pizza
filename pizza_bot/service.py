@@ -35,21 +35,15 @@ class OrderService:
     def get(self, user_id: int) -> Order | None:
         return self._storage.get(user_id)
 
-    def choose(
-        self, user_id: int, chat_id: int, message_id: int, data: str | None
-    ) -> Order | None:
+    def choose(self, user_id: int, chat_id: int, data: str | None) -> Order | None:
         order = self._storage.get(user_id)
-        if (
-            order is None
-            or order.chat_id != chat_id
-            or order.message_id != message_id
-            or not isinstance(data, str)
-        ):
+        if order is None or not isinstance(data, str):
             return None
         category = order.state
         value = data
         if value not in OPTIONS.get(category, {}):
             return None
+        order = replace(order, chat_id=chat_id)
         if category == "pizza":
             return replace(order, pizza=value, state="size", message_id=None)
         if category == "size":

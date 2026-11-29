@@ -12,7 +12,9 @@ from pizza_bot.sqlite_storage import SQLiteStorage
 from pizza_bot.telegram import TelegramMessenger
 
 
-def test_full_order_over_local_http_and_sqlite(monkeypatch, tmp_path):
+def test_full_order_over_local_http_and_sqlite(
+    monkeypatch, tmp_path, callback_message_delta=0, callback_chat_id=-100
+):
     requests = []
     sent = []
     polls = []
@@ -70,9 +72,10 @@ def test_full_order_over_local_http_and_sqlite(monkeypatch, tmp_path):
                                 "from": {"id": 77},
                                 "data": ("four_cheese", "medium", "none")[index - 2],
                                 "message": {
-                                    "message_id": last_message_id,
+                                    "message_id": last_message_id
+                                    + callback_message_delta,
                                     "from": {"id": 999},
-                                    "chat": {"id": -100},
+                                    "chat": {"id": callback_chat_id},
                                 },
                             },
                         }
@@ -131,7 +134,10 @@ def test_full_order_over_local_http_and_sqlite(monkeypatch, tmp_path):
             path.startswith("/custom/api/botfake-token/") for path, _ in requests
         )
         assert len(sent) == 4
-        assert all(parameters["chat_id"] == ["-100"] for parameters in sent)
+        assert sent[0]["chat_id"] == ["-100"]
+        assert all(
+            parameters["chat_id"] == [str(callback_chat_id)] for parameters in sent[1:]
+        )
         assert all(
             label in sent[-1]["text"][0]
             for label in ("Четыре сыра", "Средняя", "Без напитка")
@@ -158,7 +164,14 @@ def test_full_order_over_local_http_and_sqlite(monkeypatch, tmp_path):
             for path, parameters in requests
             if path.endswith("/deleteMessage")
         ]
-        assert deleted == [["501"], ["502"], ["503"]]
+        assert deleted == [
+            [str(message_id + callback_message_delta)] for message_id in (501, 502, 503)
+        ]
+        assert all(
+            parameters["chat_id"] == [str(callback_chat_id)]
+            for path, parameters in requests
+            if path.endswith("/deleteMessage")
+        )
         assert service.get(77).state == "summary"
         assert service.get(999) is None
     finally:
@@ -168,3 +181,9 @@ def test_full_order_over_local_http_and_sqlite(monkeypatch, tmp_path):
         server.server_close()
         thread.join(timeout=5)
     assert not thread.is_alive()
+
+
+def test_order_uses_current_callback_ids_over_stored_message_ids(monkeypatch, tmp_path):
+    test_full_order_over_local_http_and_sqlite(
+        monkeypatch, tmp_path, callback_message_delta=1000, callback_chat_id=-200
+    )

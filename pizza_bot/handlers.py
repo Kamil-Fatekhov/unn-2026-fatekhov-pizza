@@ -22,7 +22,7 @@ class BotHandler:
         message = callback.message
         if message is not None:
             order = self._service.choose(
-                callback.user_id, message.chat_id, message.message_id, callback.data
+                callback.user_id, message.chat_id, callback.data
             )
             if order is not None:
                 self._messenger.delete_message(message.chat_id, message.message_id)
