@@ -2,7 +2,7 @@ from itertools import product
 
 import pytest
 
-from pizza_bot.models import CallbackQuery, Message
+from pizza_bot.models import CallbackQuery, Message, Update
 
 PIZZAS = {
     "margherita": "Маргарита",
@@ -21,27 +21,36 @@ DRINKS = {
 }
 
 
-def click(handler, messenger, service, user_id, chat_id, data, callback_id="callback"):
+def click(
+    dispatcher, messenger, service, user_id, chat_id, data, callback_id="callback"
+):
     order = service.get(user_id)
     message_id = order.message_id
     messenger.events.clear()
-    handler.handle_callback(
-        CallbackQuery(callback_id, user_id, data, Message(chat_id, message_id, 999))
+    dispatcher.dispatch(
+        Update(
+            1,
+            callback_query=CallbackQuery(
+                callback_id, user_id, data, Message(chat_id, message_id, 999)
+            ),
+        )
     )
     return messenger.events
 
 
 @pytest.mark.parametrize("pizza,size,drink", list(product(PIZZAS, SIZES, DRINKS)))
 def test_all_75_orders_have_three_calls_per_click_and_correct_summary(
-    handler, messenger, service, pizza, size, drink
+    dispatcher, messenger, service, pizza, size, drink
 ):
-    handler.handle_message(Message(-1009, 1, 77, "/start"))
+    dispatcher.dispatch(Update(1, message=Message(-1009, 1, 77, "/start")))
     assert len(messenger.events) == 1
     assert messenger.events[0][0:2] == ("send", -1009)
     assert messenger.events[0][2].strip()
     for index, data in enumerate((pizza, size, drink)):
         before = service.get(77)
-        events = click(handler, messenger, service, 77, -1009, data, f"click-{index}")
+        events = click(
+            dispatcher, messenger, service, 77, -1009, data, f"click-{index}"
+        )
         assert len(events) == 3
         assert [event[0] for event in events] == ["delete", "send", "answer"]
         assert events[0] == ("delete", -1009, before.message_id)
@@ -59,14 +68,14 @@ def test_all_75_orders_have_three_calls_per_click_and_correct_summary(
 
 @pytest.mark.parametrize("completed_steps", [0, 1, 2, 3])
 def test_start_resets_every_stage_and_completed_order(
-    handler, messenger, service, completed_steps
+    dispatcher, messenger, service, completed_steps
 ):
-    handler.handle_message(Message(10, 1, 77, "/start"))
+    dispatcher.dispatch(Update(1, message=Message(10, 1, 77, "/start")))
     for data in ("pepperoni", "large", "cola")[:completed_steps]:
-        click(handler, messenger, service, 77, 10, data)
+        click(dispatcher, messenger, service, 77, 10, data)
     messenger.events.clear()
 
-    handler.handle_message(Message(10, 2, 77, "/start"))
+    dispatcher.dispatch(Update(1, message=Message(10, 2, 77, "/start")))
 
     order = service.get(77)
     assert order.state == "pizza"
@@ -78,19 +87,19 @@ def test_start_resets_every_stage_and_completed_order(
 
 
 @pytest.mark.parametrize("text", [None, "hello", " /start", "/start ", "/help"])
-def test_only_exact_start_starts_order(handler, messenger, service, text):
-    handler.handle_message(Message(10, 1, 77, text))
+def test_only_exact_start_starts_order(dispatcher, messenger, service, text):
+    dispatcher.dispatch(Update(1, message=Message(10, 1, 77, text)))
 
     assert messenger.events == []
     assert service.get(77) is None
 
 
-def test_group_users_are_isolated_by_callback_sender(handler, messenger, service):
-    handler.handle_message(Message(-100, 1, 77, "/start"))
-    handler.handle_message(Message(-100, 2, 88, "/start"))
+def test_group_users_are_isolated_by_callback_sender(dispatcher, messenger, service):
+    dispatcher.dispatch(Update(1, message=Message(-100, 1, 77, "/start")))
+    dispatcher.dispatch(Update(1, message=Message(-100, 2, 88, "/start")))
     original_other = service.get(88)
 
-    click(handler, messenger, service, 77, -100, "hawaiian")
+    click(dispatcher, messenger, service, 77, -100, "hawaiian")
 
     assert service.get(77).pizza == "hawaiian"
     assert service.get(77).state == "size"
@@ -101,9 +110,9 @@ def test_group_users_are_isolated_by_callback_sender(handler, messenger, service
 
 @pytest.mark.parametrize("kind", ["unknown", "wrong_step", "other_user"])
 def test_invalid_callbacks_do_not_modify_order_or_send_menu(
-    handler, messenger, service, kind
+    dispatcher, messenger, service, kind
 ):
-    handler.handle_message(Message(-100, 1, 77, "/start"))
+    dispatcher.dispatch(Update(1, message=Message(-100, 1, 77, "/start")))
     original = service.get(77)
     message_id = original.message_id
     callback = CallbackQuery(
@@ -118,7 +127,7 @@ def test_invalid_callbacks_do_not_modify_order_or_send_menu(
     )
     messenger.events.clear()
 
-    handler.handle_callback(callback)
+    dispatcher.dispatch(Update(1, callback_query=callback))
 
     assert service.get(77) == original
     assert messenger.events == [("answer", "ignored")]
@@ -126,13 +135,18 @@ def test_invalid_callbacks_do_not_modify_order_or_send_menu(
 
 @pytest.mark.parametrize("chat_id,message_id", [(-100, 9001), (-200, 9002)])
 def test_valid_choice_uses_ids_from_current_callback(
-    handler, messenger, service, chat_id, message_id
+    dispatcher, messenger, service, chat_id, message_id
 ):
-    handler.handle_message(Message(-100, 1, 77, "/start"))
+    dispatcher.dispatch(Update(1, message=Message(-100, 1, 77, "/start")))
     messenger.events.clear()
 
-    handler.handle_callback(
-        CallbackQuery("choice", 77, "pepperoni", Message(chat_id, message_id, 999))
+    dispatcher.dispatch(
+        Update(
+            1,
+            callback_query=CallbackQuery(
+                "choice", 77, "pepperoni", Message(chat_id, message_id, 999)
+            ),
+        )
     )
 
     assert [event[0] for event in messenger.events] == ["delete", "send", "answer"]
@@ -145,18 +159,20 @@ def test_valid_choice_uses_ids_from_current_callback(
 
 
 @pytest.mark.parametrize("data", [None, "unknown", "margherita"])
-def test_callback_without_message_or_order_is_acknowledged(handler, messenger, data):
-    handler.handle_callback(CallbackQuery("inline", 77, data, None))
+def test_callback_without_message_or_order_is_acknowledged(dispatcher, messenger, data):
+    dispatcher.dispatch(
+        Update(1, callback_query=CallbackQuery("inline", 77, data, None))
+    )
 
     assert messenger.events == [("answer", "inline")]
 
 
-def test_start_in_new_chat_replaces_users_current_chat(handler, messenger, service):
-    handler.handle_message(Message(-100, 1, 77, "/start"))
-    handler.handle_message(Message(77, 2, 77, "/start"))
+def test_start_in_new_chat_replaces_users_current_chat(dispatcher, messenger, service):
+    dispatcher.dispatch(Update(1, message=Message(-100, 1, 77, "/start")))
+    dispatcher.dispatch(Update(1, message=Message(77, 2, 77, "/start")))
     messenger.events.clear()
 
-    click(handler, messenger, service, 77, 77, "napoletano")
+    click(dispatcher, messenger, service, 77, 77, "napoletano")
 
     assert service.get(77).chat_id == 77
     assert service.get(77).pizza == "napoletano"

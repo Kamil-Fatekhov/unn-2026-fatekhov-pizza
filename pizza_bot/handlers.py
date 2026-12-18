@@ -1,24 +1,54 @@
+from collections.abc import Mapping
+from typing import ClassVar
+
+from pizza_bot.catalog import DRINKS, PIZZAS, SIZES, keyboard
 from pizza_bot.messenger import Messenger
-from pizza_bot.models import CallbackQuery, Message, Order
-from pizza_bot.service import OrderService, keyboard, text
+from pizza_bot.models import Order, Update
+from pizza_bot.service import OrderService, text
 
 
-class BotHandler:
+def _send_order(messenger: Messenger, service: OrderService, order: Order) -> None:
+    message_id = messenger.send_message(
+        order.chat_id, text(order), keyboard(order.state)
+    )
+    service.set_message(order, message_id)
+
+
+class StartHandler:
     def __init__(self, messenger: Messenger, service: OrderService) -> None:
         self._messenger = messenger
         self._service = service
 
-    def _send(self, order: Order) -> None:
-        message_id = self._messenger.send_message(
-            order.chat_id, text(order), keyboard(order.state)
+    def can_handle(self, update: Update) -> bool:
+        return update.message is not None and update.message.text == "/start"
+
+    def handle(self, update: Update) -> None:
+        message = update.message
+        if message is None:
+            return
+        order = self._service.start(message.user_id, message.chat_id)
+        _send_order(self._messenger, self._service, order)
+
+
+class _ChoiceHandler:
+    choices: ClassVar[Mapping[str, str]]
+
+    def __init__(self, messenger: Messenger, service: OrderService) -> None:
+        self._messenger = messenger
+        self._service = service
+
+    def can_handle(self, update: Update) -> bool:
+        callback = update.callback_query
+        return (
+            callback is not None
+            and callback.data is not None
+            and callback.data in self.choices
         )
-        self._service.set_message(order, message_id)
 
-    def handle_message(self, message: Message) -> None:
-        if message.text == "/start":
-            self._send(self._service.start(message.user_id, message.chat_id))
-
-    def handle_callback(self, callback: CallbackQuery) -> None:
+    def handle(self, update: Update) -> None:
+        callback = update.callback_query
+        if callback is None:
+            return
         message = callback.message
         if message is not None:
             order = self._service.choose(
@@ -26,5 +56,30 @@ class BotHandler:
             )
             if order is not None:
                 self._messenger.delete_message(message.chat_id, message.message_id)
-                self._send(order)
+                _send_order(self._messenger, self._service, order)
         self._messenger.answer_callback_query(callback.id)
+
+
+class PizzaChoiceHandler(_ChoiceHandler):
+    choices = PIZZAS
+
+
+class SizeChoiceHandler(_ChoiceHandler):
+    choices = SIZES
+
+
+class DrinkChoiceHandler(_ChoiceHandler):
+    choices = DRINKS
+
+
+class UnknownCallbackHandler:
+    def __init__(self, messenger: Messenger) -> None:
+        self._messenger = messenger
+
+    def can_handle(self, update: Update) -> bool:
+        return update.callback_query is not None
+
+    def handle(self, update: Update) -> None:
+        callback = update.callback_query
+        if callback is not None:
+            self._messenger.answer_callback_query(callback.id)

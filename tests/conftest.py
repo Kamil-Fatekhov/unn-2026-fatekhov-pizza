@@ -2,7 +2,7 @@ from collections import deque
 
 import pytest
 
-from pizza_bot.handlers import BotHandler
+from pizza_bot.__main__ import create_dispatcher
 from pizza_bot.service import OrderService
 from pizza_bot.sqlite_storage import SQLiteStorage
 
@@ -48,5 +48,5 @@ def service(storage):
 
 
 @pytest.fixture
-def handler(messenger, service):
-    return BotHandler(messenger, service)
+def dispatcher(messenger, service):
+    return create_dispatcher(messenger, service)

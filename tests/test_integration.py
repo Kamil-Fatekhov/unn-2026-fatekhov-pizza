@@ -3,9 +3,8 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 from urllib.parse import parse_qs
 
+from pizza_bot.__main__ import create_dispatcher
 from pizza_bot.config import Config
-from pizza_bot.dispatcher import Dispatcher
-from pizza_bot.handlers import BotHandler
 from pizza_bot.polling import LongPolling
 from pizza_bot.service import OrderService
 from pizza_bot.sqlite_storage import SQLiteStorage
@@ -117,7 +116,7 @@ def test_full_order_over_local_http_and_sqlite(
         database = SQLiteStorage(config.db_path)
         service = OrderService(database)
         messenger = TelegramMessenger(config.token, config.base_url)
-        polling = LongPolling(messenger, Dispatcher(BotHandler(messenger, service)))
+        polling = LongPolling(messenger, create_dispatcher(messenger, service))
 
         for _ in range(5):
             polling.run_once()

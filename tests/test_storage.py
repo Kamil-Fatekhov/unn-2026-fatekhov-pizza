@@ -1,8 +1,8 @@
 import ast
 from pathlib import Path
 
-from pizza_bot.handlers import BotHandler
-from pizza_bot.models import CallbackQuery, Message, Order
+from pizza_bot.__main__ import create_dispatcher
+from pizza_bot.models import CallbackQuery, Message, Order, Update
 from pizza_bot.service import OrderService
 from pizza_bot.sqlite_storage import SQLiteStorage
 
@@ -12,12 +12,15 @@ def test_sqlite_reopen_preserves_fsm_and_continues_without_start(tmp_path, messe
     first = SQLiteStorage(path)
     try:
         service = OrderService(first)
-        handler = BotHandler(messenger, service)
-        handler.handle_message(Message(-100, 1, 77, "/start"))
+        dispatcher = create_dispatcher(messenger, service)
+        dispatcher.dispatch(Update(1, message=Message(-100, 1, 77, "/start")))
         order = service.get(77)
-        handler.handle_callback(
-            CallbackQuery(
-                "pizza", 77, "four_cheese", Message(-100, order.message_id, 999)
+        dispatcher.dispatch(
+            Update(
+                2,
+                callback_query=CallbackQuery(
+                    "pizza", 77, "four_cheese", Message(-100, order.message_id, 999)
+                ),
             )
         )
         before = service.get(77)
@@ -28,8 +31,13 @@ def test_sqlite_reopen_preserves_fsm_and_continues_without_start(tmp_path, messe
         service = OrderService(second)
         assert service.get(77) == before
         messenger.events.clear()
-        BotHandler(messenger, service).handle_callback(
-            CallbackQuery("size", 77, "medium", Message(-100, before.message_id, 999))
+        create_dispatcher(messenger, service).dispatch(
+            Update(
+                3,
+                callback_query=CallbackQuery(
+                    "size", 77, "medium", Message(-100, before.message_id, 999)
+                ),
+            )
         )
         assert service.get(77).state == "drink"
         assert service.get(77).pizza == "four_cheese"

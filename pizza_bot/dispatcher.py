@@ -1,20 +1,21 @@
+from collections.abc import Iterable
 from typing import Protocol
 
-from pizza_bot.models import CallbackQuery, Message, Update
+from pizza_bot.models import Update
 
 
 class Handler(Protocol):
-    def handle_message(self, message: Message) -> None: ...
+    def can_handle(self, update: Update) -> bool: ...
 
-    def handle_callback(self, callback: CallbackQuery) -> None: ...
+    def handle(self, update: Update) -> None: ...
 
 
 class Dispatcher:
-    def __init__(self, handler: Handler) -> None:
-        self._handler = handler
+    def __init__(self, handlers: Iterable[Handler]) -> None:
+        self._handlers = tuple(handlers)
 
     def dispatch(self, update: Update) -> None:
-        if update.message is not None:
-            self._handler.handle_message(update.message)
-        elif update.callback_query is not None:
-            self._handler.handle_callback(update.callback_query)
+        for handler in self._handlers:
+            if handler.can_handle(update):
+                handler.handle(update)
+                return
